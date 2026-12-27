@@ -1,0 +1,152 @@
+@import "tailwindcss";
+
+:root,
+[data-theme="paper"] {
+  --bg: #f6f2ea;
+  --bg-elevated: #fcfbf8;
+  --bg-subtle: #eee8dc;
+  --bg-highlight: #f3e6c8;
+  --ink: #2f2c27;
+  --ink-muted: #6c665c;
+  --ink-soft: #8d867a;
+  --border: #e3dccf;
+  --border-strong: #cfc6b5;
+  --accent: #47705c;
+  --accent-soft: #e6f0ea;
+  --accent-ink: #2c4c3d;
+  --warm: #ad6542;
+  --warm-soft: #f5e8e0;
+  --ai: #52648c;
+  --ai-soft: #e8edf6;
+  --warn: #a06b2b;
+  --warn-soft: #f7ecd9;
+}
+
+[data-theme="sepia"] {
+  --bg: #ece4d4;
+  --bg-elevated: #f4eee1;
+  --bg-subtle: #e3d9c5;
+  --bg-highlight: #e9d7b0;
+  --ink: #322c23;
+  --ink-muted: #685f52;
+  --ink-soft: #877d6d;
+  --border: #d8cdb8;
+  --border-strong: #c2b49b;
+  --accent: #446a56;
+  --accent-soft: #dde7df;
+  --accent-ink: #294536;
+  --warm: #a35d3b;
+  --warm-soft: #eedfd6;
+  --ai: #4e5f82;
+  --ai-soft: #dfe5f0;
+  --warn: #946224;
+  --warn-soft: #efe1c6;
+}
+
+[data-theme="slate"] {
+  --bg: #191b1f;
+  --bg-elevated: #21242a;
+  --bg-subtle: #292d35;
+  --bg-highlight: #3a3425;
+  --ink: #ddd8ce;
+  --ink-muted: #9e9a91;
+  --ink-soft: #78756e;
+  --border: #313540;
+  --border-strong: #434957;
+  --accent: #78a88f;
+  --accent-soft: #24342d;
+  --accent-ink: #b8dcc8;
+  --warm: #d48c6a;
+  --warm-soft: #362822;
+  --ai: #8fa6d6;
+  --ai-soft: #262e3f;
+  --warn: #d4a35d;
+  --warn-soft: #362e20;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  background-color: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-sans), ui-sans-serif, system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+.font-reading-serif {
+  font-family: var(--font-serif), Georgia, Cambria, "Times New Roman", serif;
+}
+
+.font-reading-sans {
+  font-family: var(--font-sans), ui-sans-serif, system-ui, sans-serif;
+}
+
+.font-mono-code {
+  font-family: var(--font-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+/* Gentle reading pulse when jumping to a verified proof paragraph */
+@keyframes softProofPulse {
+  0% {
+    background-color: var(--bg-highlight);
+    box-shadow: 0 0 0 3px var(--bg-highlight);
+  }
+  70% {
+    background-color: var(--bg-highlight);
+    box-shadow: 0 0 0 3px var(--bg-highlight);
+  }
+  100% {
+    background-color: transparent;
+    box-shadow: 0 0 0 0 transparent;
+  }
+}
+
+.proof-pulse {
+  animation: softProofPulse 2.8s ease-out;
+  border-radius: 0.75rem;
+}
+
+/* Extracted LaTeXML HTML tables styled gently for eye comfort */
+.paper-table-wrap {
+  overflow-x: auto;
+  max-width: 100%;
+}
+
+.paper-table-wrap table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.8rem;
+  line-height: 1.45;
+  color: var(--ink);
+}
+
+.paper-table-wrap th,
+.paper-table-wrap td {
+  border-bottom: 1px solid var(--border);
+  padding: 0.4rem 0.55rem;
+  text-align: left;
+  vertical-align: top;
+}
+
+.paper-table-wrap thead th,
+.paper-table-wrap tr:first-child td {
+  background-color: var(--bg-subtle);
+  font-weight: 600;
+}
+
+/* Subtle custom scrollbars */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 999px;
+}

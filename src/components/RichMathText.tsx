@@ -56,8 +56,23 @@ function highlightPlainText(
   }
 }
 
+function sanitizeLatexForKatex(expr: string): string {
+  let s = expr.trim();
+  // 1. Remove empty optional alignment on array from LaTeXML: \begin{array}[]{ccc} -> \begin{array}{ccc}
+  s = s.replace(/\\begin\{array\}\[\]/g, "\\begin{array}");
+  // 2. Strip LaTeXML's broken double-brace \mathopen{}\mathclose{{\left ... }}\right wrappers
+  s = s.replace(/\\mathopen\{\}\\mathclose\{\{\\left/g, "\\left");
+  s = s.replace(/\\mathopen\{\}\\mathclose\{\\left/g, "\\left");
+  s = s.replace(/\}\}\\right/g, "\\right");
+  s = s.replace(/\\mathopen\{\}\\mathclose\{\}/g, "");
+  // 3. Map common LaTeX package macros that KaTeX doesn't ship natively
+  s = s.replace(/\\nicefrac\b/g, "\\tfrac");
+  s = s.replace(/\\up(alpha|beta|gamma|delta|epsilon|theta|lambda|mu|pi|rho|sigma|tau|phi|omega)\b/g, "\\$1");
+  return s;
+}
+
 function renderLatexHtml(expr: string, displayMode: boolean): string {
-  const cleaned = expr.trim();
+  const cleaned = sanitizeLatexForKatex(expr);
   if (!cleaned) return "";
   try {
     return katex.renderToString(cleaned, {

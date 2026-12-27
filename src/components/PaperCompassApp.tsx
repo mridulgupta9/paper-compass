@@ -146,10 +146,11 @@ export function PaperCompassApp({
   const [showGuideDesktop, setShowGuideDesktop] = useState(true);
   const [mobileLibraryOpen, setMobileLibraryOpen] = useState(false);
 
-  // Per-tab pinch-smaller screen scale (55%–100%, remembered per tab in localStorage!)
+  // Per-tab screen scale (55%–100%, remembered per tab in localStorage!)
+  // Two-finger pinch-out on prose tabs defaults to OFF (prevents accidental shrinking on phone; opt-in via Scale menu).
   const [tabZooms, setTabZooms] = useState<Record<string, number>>({});
-  const [pinchOutEnabled, setPinchOutEnabled] = useState<boolean>(true);
-  const pinchOutEnabledRef = useRef<boolean>(true);
+  const [pinchOutEnabled, setPinchOutEnabled] = useState<boolean>(false);
+  const pinchOutEnabledRef = useRef<boolean>(false);
   pinchOutEnabledRef.current = pinchOutEnabled;
   const [zoomMenuOpen, setZoomMenuOpen] = useState(false);
   const mainZoomRef = useRef<HTMLElement | null>(null);
@@ -187,7 +188,7 @@ export function PaperCompassApp({
     setTabZooms((prev) => {
       const updated = { ...prev, [key]: clamped };
       try {
-        localStorage.setItem("pc-tab-zooms", JSON.stringify(updated));
+        localStorage.setItem("pc-tab-zooms-v2", JSON.stringify(updated));
       } catch {
         // ignore
       }
@@ -199,6 +200,7 @@ export function PaperCompassApp({
     setTabZooms({});
     try {
       localStorage.removeItem("pc-tab-zooms");
+      localStorage.removeItem("pc-tab-zooms-v2");
       localStorage.removeItem("pc-canvas-zoom");
     } catch {
       // ignore
@@ -215,10 +217,10 @@ export function PaperCompassApp({
       if (savedFont && ["serif", "sans"].includes(savedFont)) setFont(savedFont);
       if (savedSize && ["sm", "md", "lg"].includes(savedSize)) setFontSize(savedSize);
 
-      const savedPinchPref = localStorage.getItem("pc-pinch-out");
-      if (savedPinchPref === "off") setPinchOutEnabled(false);
+      const savedPinchPref = localStorage.getItem("pc-pinch-out-v2");
+      if (savedPinchPref === "on") setPinchOutEnabled(true);
 
-      const savedZooms = localStorage.getItem("pc-tab-zooms");
+      const savedZooms = localStorage.getItem("pc-tab-zooms-v2");
       if (savedZooms) {
         const parsed = JSON.parse(savedZooms) as Record<string, number>;
         if (parsed && typeof parsed === "object") {
@@ -328,10 +330,11 @@ export function PaperCompassApp({
     let capturing = false;
     let eligible = false;
 
+    // Use physical screenX/screenY (immune to CSS zoom coordinate distortion!)
     const distOf = (touches: TouchList) =>
       Math.hypot(
-        touches[1].clientX - touches[0].clientX,
-        touches[1].clientY - touches[0].clientY
+        touches[1].screenX - touches[0].screenX,
+        touches[1].screenY - touches[0].screenY
       );
 
     const onTouchStart = (e: TouchEvent) => {
@@ -1469,7 +1472,7 @@ export function PaperCompassApp({
                           const next = !pinchOutEnabled;
                           setPinchOutEnabled(next);
                           try {
-                            localStorage.setItem("pc-pinch-out", next ? "on" : "off");
+                            localStorage.setItem("pc-pinch-out-v2", next ? "on" : "off");
                           } catch {
                             // ignore
                           }

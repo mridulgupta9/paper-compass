@@ -86,6 +86,12 @@ export function PaperCompassApp({
     initialDb.papers[0]?.id || null
   );
   const [activeTab, setActiveTab] = useState<ActiveTab>("read");
+  const [hydrated, setHydrated] = useState(false);
+  const lastSeenTopicTsRef = useRef<number>(0);
+  const dbRef = useRef<AppDatabase>(initialDb);
+  dbRef.current = db;
+  const activeTopicIdRef = useRef<string>(activeTopicId);
+  activeTopicIdRef.current = activeTopicId;
   const [activeParagraphId, setActiveParagraphId] = useState<string | null>(null);
   const [jumpTarget, setJumpTarget] = useState<ReaderJumpTarget | null>(null);
 
@@ -239,11 +245,35 @@ export function PaperCompassApp({
       const urlPaper = params.get("paper");
       const urlTab = params.get("tab") as ActiveTab | null;
 
-      if (urlTopic && initialDb.topics.some((t) => t.id === urlTopic)) {
-        setActiveTopicId(urlTopic);
+      const rawSavedTopic = localStorage.getItem("pc-active-topic-sync");
+      let savedTopic: string | null = null;
+      if (rawSavedTopic) {
+        try {
+          const parsedTopic = JSON.parse(rawSavedTopic) as { topicId?: string; ts?: number };
+          if (typeof parsedTopic?.topicId === "string") savedTopic = parsedTopic.topicId;
+          if (typeof parsedTopic?.ts === "number" && Number.isFinite(parsedTopic.ts)) {
+            lastSeenTopicTsRef.current = parsedTopic.ts;
+          }
+        } catch {
+          // ignore malformed storage
+        }
+      }
+
+      const resolvedTopic =
+        urlTopic && initialDb.topics.some((t) => t.id === urlTopic)
+          ? urlTopic
+          : savedTopic && initialDb.topics.some((t) => t.id === savedTopic)
+          ? savedTopic
+          : initialDb.topics[0]?.id || "";
+
+      if (resolvedTopic) {
+        setActiveTopicId(resolvedTopic);
       }
       if (urlPaper && initialDb.papers.some((p) => p.id === urlPaper)) {
         setActivePaperId(urlPaper);
+      } else if (resolvedTopic) {
+        const firstInTopic = initialDb.papers.find((p) => p.topicId === resolvedTopic);
+        setActivePaperId(firstInTopic?.id || null);
       }
       if (urlTab && ["read", "related", "pinboard", "matrix", "library"].includes(urlTab)) {
         setActiveTab(urlTab);
@@ -258,12 +288,34 @@ export function PaperCompassApp({
       }
     } catch {
       // ignore storage errors
+    } finally {
+      setHydrated(true);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const selectTopic = (nextTopicId: string, broadcast = true) => {
+    if (!nextTopicId) return;
+    setActiveTopicId(nextTopicId);
+    setActivePaperId(null);
+    setSelectedCitationKey(null);
+    if (broadcast) {
+      const ts = Math.max(Date.now(), lastSeenTopicTsRef.current + 1);
+      lastSeenTopicTsRef.current = ts;
+      try {
+        localStorage.setItem(
+          "pc-active-topic-sync",
+          JSON.stringify({ topicId: nextTopicId, ts })
+        );
+      } catch {
+        // ignore storage errors
+      }
+    }
+  };
+
   // Keep URL query params updated whenever topic, paper, or tab changes so F5/refresh stays right where you are!
   useEffect(() => {
+    if (!hydrated) return;
     try {
       const params = new URLSearchParams();
       if (activeTopicId) params.set("topic", activeTopicId);
@@ -275,15 +327,16 @@ export function PaperCompassApp({
     } catch {
       // ignore history errors
     }
-  }, [activeTopicId, activePaperId, activeTab]);
+  }, [hydrated, activeTopicId, activePaperId, activeTab]);
 
-  // Lightweight cross-device / cross-tab auto-sync whenever the tab regains focus or wakes up on phone!
+  // Lightweight cross-device / cross-tab auto-sync whenever the tab regains focus, wakes up on phone,
+  // or another browser tab switches the active project!
   const lastSyncAtRef = useRef<number>(0);
   useEffect(() => {
-    const syncState = async () => {
-      if (document.visibilityState === "hidden") return;
+    const syncState = async (force = false) => {
+      if (!force && document.visibilityState === "hidden") return;
       const now = Date.now();
-      if (now - lastSyncAtRef.current < 2500) return;
+      if (!force && now - lastSyncAtRef.current < 2500) return;
       lastSyncAtRef.current = now;
       try {
         const res = await fetch("/api/state", { cache: "no-store" });
@@ -295,13 +348,53 @@ export function PaperCompassApp({
         // ignore transient offline/sleep errors
       }
     };
-    const onVis = () => {
-      if (document.visibilityState === "visible") syncState();
+
+    const syncActiveTopicFromStorage = () => {
+      try {
+        const raw = localStorage.getItem("pc-active-topic-sync");
+        if (!raw) return;
+        const parsed = JSON.parse(raw) as { topicId?: string; ts?: number };
+        const storedTopic = parsed?.topicId;
+        const storedTs = Number(parsed?.ts || 0);
+        if (!storedTopic || !Number.isFinite(storedTs) || storedTs <= lastSeenTopicTsRef.current) {
+          return;
+        }
+        lastSeenTopicTsRef.current = storedTs;
+        if (storedTopic !== activeTopicIdRef.current) {
+          setActiveTopicId(storedTopic);
+          setActivePaperId(null);
+          setSelectedCitationKey(null);
+        }
+        const topicKnown = dbRef.current.topics.some((t) => t.id === storedTopic);
+        if (!topicKnown) {
+          syncState(true);
+        }
+      } catch {
+        // ignore storage errors
+      }
     };
-    window.addEventListener("focus", syncState);
+
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === "pc-active-topic-sync") {
+        syncActiveTopicFromStorage();
+      }
+    };
+    const onFocus = () => {
+      syncActiveTopicFromStorage();
+      syncState();
+    };
+    const onVis = () => {
+      if (document.visibilityState === "visible") {
+        syncActiveTopicFromStorage();
+        syncState();
+      }
+    };
+    window.addEventListener("storage", onStorage);
+    window.addEventListener("focus", onFocus);
     document.addEventListener("visibilitychange", onVis);
     return () => {
-      window.removeEventListener("focus", syncState);
+      window.removeEventListener("storage", onStorage);
+      window.removeEventListener("focus", onFocus);
       document.removeEventListener("visibilitychange", onVis);
     };
   }, []);
@@ -632,8 +725,7 @@ export function PaperCompassApp({
       } else {
         setDb((prev) => ({ ...prev, topics: [...prev.topics, data.topic] }));
       }
-      setActiveTopicId(data.topic.id);
-      setActivePaperId(null);
+      selectTopic(data.topic.id, true);
       setNewTopicName("");
       setCreatingTopic(false);
     } catch {
@@ -1307,10 +1399,7 @@ export function PaperCompassApp({
                 </span>
                 <select
                   value={activeTopicId}
-                  onChange={(e) => {
-                    setActiveTopicId(e.target.value);
-                    setActivePaperId(null);
-                  }}
+                  onChange={(e) => selectTopic(e.target.value, true)}
                   aria-label="Active topic board"
                   className="rounded-lg border px-2 py-1 text-xs font-medium outline-none h-8 min-w-0 flex-1 max-w-[140px] sm:max-w-[220px] truncate whitespace-nowrap"
                   style={{
@@ -2100,6 +2189,7 @@ export function PaperCompassApp({
           <div className={showLeftRailDesktop ? "lg:col-span-9 xl:col-span-10" : "lg:col-span-12"}>
             {activeTab === "pinboard" && (
               <ComparePinboard
+                key={activeTopicId}
                 topicId={activeTopicId}
                 pins={topicPins}
                 papers={topicPapers}
@@ -2117,6 +2207,7 @@ export function PaperCompassApp({
 
             {activeTab === "matrix" && (
               <TopicMatrix
+                key={activeTopicId}
                 topicId={activeTopicId}
                 tables={topicMatrixTables}
                 papers={topicPapers}

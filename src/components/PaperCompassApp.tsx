@@ -919,6 +919,7 @@ export function PaperCompassApp({
     paperId: string,
     patch: {
       takeaway?: string;
+      readPass?: 0 | 1 | 2 | 3;
       matrixOverrides?: Record<string, string>;
       annotations?: PaperAnnotation[];
       highlightedParagraphIds?: string[];
@@ -954,6 +955,39 @@ export function PaperCompassApp({
         ...prev,
         papers: prev.papers.map((p) => (p.id === paperId ? data.paper : p)),
       }));
+    }
+  };
+
+  // Cycle paper status: 0 (To Read) -> 1 (Skimmed) -> 2 (Read) and auto-sync matching Reading List item!
+  const handleCycleReadStatus = async (paper: PaperRecord) => {
+    const cur = paper.userNotes.readPass || 0;
+    const nextPass: 0 | 1 | 2 = cur === 0 ? 1 : cur === 1 ? 2 : 0;
+    await handleUpdatePaperNotes(paper.id, { readPass: nextPass });
+
+    const baseArxiv = paper.arxivId?.replace(/v\d+$/i, "");
+    const normTitle = paper.title.toLowerCase().replace(/[^a-z0-9]/g, "");
+    const matchingRl = (db.readingList || []).find(
+      (r) =>
+        r.topicId === paper.topicId &&
+        ((baseArxiv && r.arxivId?.replace(/v\d+$/i, "") === baseArxiv) ||
+          (normTitle.length > 10 &&
+            r.title.toLowerCase().replace(/[^a-z0-9]/g, "").includes(normTitle.slice(0, 28))))
+    );
+    if (matchingRl) {
+      const targetStatus: "to-read" | "done" = nextPass >= 2 ? "done" : "to-read";
+      if (matchingRl.status !== targetStatus) {
+        setDb((prev) => ({
+          ...prev,
+          readingList: (prev.readingList || []).map((x) =>
+            x.id === matchingRl.id ? { ...x, status: targetStatus } : x
+          ),
+        }));
+        fetch("/api/reading-list", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id: matchingRl.id, status: targetStatus }),
+        }).catch(() => {});
+      }
     }
   };
 
@@ -2005,15 +2039,54 @@ export function PaperCompassApp({
                             </div>
                           </button>
 
-                          <button
-                            type="button"
-                            onClick={() => handleDeletePaper(p.id)}
-                            title="Remove paper"
-                            className="opacity-30 sm:opacity-0 sm:group-hover:opacity-100 p-1 rounded cursor-pointer hover:opacity-100 shrink-0"
-                            style={{ color: "var(--warm)" }}
-                          >
-                            <Trash2 className="h-3 w-3" />
-                          </button>
+                          <div className="flex flex-col items-end gap-1 shrink-0">
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleCycleReadStatus(p);
+                              }}
+                              title="Tap to cycle: To Read → Skimmed → Read"
+                              className="inline-flex items-center gap-0.5 rounded-md border px-1.5 py-0.5 text-[10px] font-medium cursor-pointer hover:opacity-85"
+                              style={{
+                                backgroundColor:
+                                  (p.userNotes.readPass || 0) >= 2
+                                    ? "var(--accent)"
+                                    : (p.userNotes.readPass || 0) === 1
+                                    ? "var(--warm-soft)"
+                                    : "var(--bg-elevated)",
+                                borderColor:
+                                  (p.userNotes.readPass || 0) >= 2
+                                    ? "var(--accent)"
+                                    : (p.userNotes.readPass || 0) === 1
+                                    ? "var(--warm)"
+                                    : "var(--border)",
+                                color:
+                                  (p.userNotes.readPass || 0) >= 2
+                                    ? "#ffffff"
+                                    : (p.userNotes.readPass || 0) === 1
+                                    ? "var(--warm)"
+                                    : "var(--ink-soft)",
+                              }}
+                            >
+                              {(p.userNotes.readPass || 0) >= 2 && <Check className="h-2.5 w-2.5" />}
+                              {(p.userNotes.readPass || 0) >= 2
+                                ? "Read"
+                                : (p.userNotes.readPass || 0) === 1
+                                ? "Skimmed"
+                                : "To Read"}
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => handleDeletePaper(p.id)}
+                              title="Remove paper"
+                              className="opacity-30 sm:opacity-0 sm:group-hover:opacity-100 p-0.5 rounded cursor-pointer hover:opacity-100"
+                              style={{ color: "var(--warm)" }}
+                            >
+                              <Trash2 className="h-3 w-3" />
+                            </button>
+                          </div>
                         </div>
                       </div>
                     );
@@ -2167,6 +2240,7 @@ export function PaperCompassApp({
                     onUpdatePaperAnnotations={(patch) =>
                       handleUpdatePaperNotes(activePaper.id, patch)
                     }
+                    onCycleReadStatus={() => handleCycleReadStatus(activePaper)}
                     onSelectCitation={(k) => {
                       setCitationLookupMsg(null);
                       setSelectedCitationKey(k);

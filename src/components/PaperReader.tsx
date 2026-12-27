@@ -102,6 +102,7 @@ interface PaperReaderProps {
       highlightedParagraphIds?: string[];
     }
   ) => void;
+  onCycleReadStatus: () => void;
   onSelectCitation: (refKey: string) => void;
   onTogglePinItem: (item: PinDraftPayload, existingPinId?: string) => void;
   onToggleCompareItem: (item: CompareBasketItem) => void;
@@ -149,6 +150,7 @@ export function PaperReader({
   onGenerateDigest,
   onOpenSettings,
   onUpdatePaperAnnotations,
+  onCycleReadStatus,
   onSelectCitation,
   onTogglePinItem,
   onToggleCompareItem,
@@ -942,6 +944,35 @@ export function PaperReader({
           </span>
 
           <div className="ml-auto flex items-center gap-1.5">
+            {(() => {
+              const pass = paper.userNotes.readPass || 0;
+              const isRead = pass >= 2;
+              const isSkimmed = pass === 1;
+              return (
+                <button
+                  type="button"
+                  onClick={onCycleReadStatus}
+                  title="Tap to cycle status: To Read → Skimmed → Read (syncs with Reading List)"
+                  className="inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium cursor-pointer hover:opacity-85"
+                  style={{
+                    backgroundColor: isRead
+                      ? "var(--accent)"
+                      : isSkimmed
+                      ? "var(--warm-soft)"
+                      : "var(--bg)",
+                    borderColor: isRead
+                      ? "var(--accent)"
+                      : isSkimmed
+                      ? "var(--warm)"
+                      : "var(--border)",
+                    color: isRead ? "#ffffff" : isSkimmed ? "var(--warm)" : "var(--ink-muted)",
+                  }}
+                >
+                  {isRead && <Check className="h-3 w-3" />}
+                  {isRead ? "Read" : isSkimmed ? "Skimmed" : "To Read"}
+                </button>
+              );
+            })()}
             {hasAiDigest && hasAiKey && (
               <button
                 type="button"

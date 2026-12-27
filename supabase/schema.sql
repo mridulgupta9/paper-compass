@@ -2,6 +2,9 @@
 -- Paste this ENTIRE file into your Supabase SQL Editor and click "Run".
 -- Supports multi-user isolated workspaces, AES-256 encrypted Gemini API keys, and private PDF storage!
 
+-- 0. Ensure authenticated users have table privileges (RLS policies below still isolate every row to auth.uid())
+grant usage on schema public to anon, authenticated;
+
 -- 1. Per-User Workspace (Topics, Papers, AI Reading Guides, Variable Cheat Sheets, Pins, Matrices, Reading List, Q&A)
 create table if not exists public.user_workspaces (
   user_id uuid primary key references auth.users(id) on delete cascade,
@@ -9,6 +12,7 @@ create table if not exists public.user_workspaces (
   updated_at timestamptz not null default now()
 );
 
+grant select, insert, update, delete on table public.user_workspaces to authenticated;
 alter table public.user_workspaces enable row level security;
 
 drop policy if exists "Users read own workspace" on public.user_workspaces;
@@ -40,6 +44,7 @@ create table if not exists public.user_secrets (
   updated_at timestamptz not null default now()
 );
 
+grant select, insert, update, delete on table public.user_secrets to authenticated;
 alter table public.user_secrets enable row level security;
 
 drop policy if exists "Users read own secrets" on public.user_secrets;

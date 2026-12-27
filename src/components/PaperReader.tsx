@@ -4,6 +4,7 @@ import {
   BookOpen,
   Check,
   ChevronDown,
+  ChevronLeft,
   ChevronRight,
   ChevronUp,
   Copy,
@@ -14,6 +15,7 @@ import {
   Highlighter,
   Image as ImageIcon,
   Layers,
+  LayoutGrid,
   Loader2,
   MessageSquarePlus,
   Pin,
@@ -25,7 +27,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   buildDeterministicAbstractDigest,
@@ -168,6 +170,9 @@ export function PaperReader({
   const [abstractSentencesUnfolded, setAbstractSentencesUnfolded] = useState(false);
 
   const [showFiguresDrawer, setShowFiguresDrawer] = useState(false);
+  const [activeFigureIdx, setActiveFigureIdx] = useState(0);
+  const [figuresViewStyle, setFiguresViewStyle] = useState<"single" | "grid">("single");
+  const figSwipeStartX = useRef<number | null>(null);
   const [showCheatSheetModal, setShowCheatSheetModal] = useState(false);
   const [cheatSheetQuery, setCheatSheetQuery] = useState("");
   const [openDepthMenuId, setOpenDepthMenuId] = useState<string | null>(null);
@@ -312,8 +317,28 @@ export function PaperReader({
     setPeekFigure(null);
     setPeekAcronym(null);
     setPeekSymbols(null);
+    setShowFiguresDrawer(false);
+    setActiveFigureIdx(0);
     setActiveSectionId(paper.sections[0]?.id || null);
   }, [paper.id, paper.sections]);
+
+  // Keyboard navigation inside floating Figures & Tables carousel
+  useEffect(() => {
+    if (!showFiguresDrawer || paper.figures.length === 0) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setShowFiguresDrawer(false);
+      } else if (figuresViewStyle === "single" && e.key === "ArrowRight") {
+        e.preventDefault();
+        setActiveFigureIdx((idx) => (idx + 1) % paper.figures.length);
+      } else if (figuresViewStyle === "single" && e.key === "ArrowLeft") {
+        e.preventDefault();
+        setActiveFigureIdx((idx) => (idx - 1 + paper.figures.length) % paper.figures.length);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [showFiguresDrawer, figuresViewStyle, paper.figures.length]);
 
   // Track which section is currently in view as the user scrolls
   useEffect(() => {
@@ -1565,30 +1590,228 @@ export function PaperReader({
           document.body
         )}
 
-      {/* Optional Quick Gallery of All Figures & Tables */}
-      {showFiguresDrawer && paper.figures.length > 0 && (
-        <div
-          className="rounded-2xl border p-4 space-y-3"
-          style={{ backgroundColor: "var(--bg-elevated)", borderColor: "var(--border)" }}
-        >
-          <div className="flex items-center justify-between">
-            <h3 className="text-xs font-semibold uppercase tracking-wide" style={{ color: "var(--ink-muted)" }}>
-              All Extracted Figures & Tables ({paper.figures.length})
-            </h3>
-            <button
-              type="button"
-              onClick={() => setShowFiguresDrawer(false)}
-              className="text-xs underline cursor-pointer"
-              style={{ color: "var(--accent)" }}
-            >
-              Hide gallery
-            </button>
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            {paper.figures.map((fig) => renderFigureCard(fig, "drawer"))}
-          </div>
-        </div>
-      )}
+      {/* Floating Figures & Tables Carousel Modal (1-by-1 with Swipe / Prev-Next + Grid toggle, zero scroll loss!) */}
+      {showFiguresDrawer &&
+        paper.figures.length > 0 &&
+        typeof document !== "undefined" &&
+        createPortal(
+          (() => {
+            const totalFigs = paper.figures.length;
+            const safeIdx = Math.min(Math.max(activeFigureIdx, 0), totalFigs - 1);
+            const currentFig = paper.figures[safeIdx];
+            const goPrev = () => setActiveFigureIdx((idx) => (idx - 1 + totalFigs) % totalFigs);
+            const goNext = () => setActiveFigureIdx((idx) => (idx + 1) % totalFigs);
+
+            return (
+              <div
+                className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4"
+                style={{ backgroundColor: "rgba(20, 18, 15, 0.48)" }}
+                onClick={() => setShowFiguresDrawer(false)}
+              >
+                <div
+                  className="w-full sm:max-w-3xl rounded-t-2xl sm:rounded-2xl border p-4 sm:p-5 space-y-3 shadow-xl max-h-[88vh] flex flex-col"
+                  style={{ backgroundColor: "var(--bg-elevated)", borderColor: "var(--warm)" }}
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  {/* Modal Header */}
+                  <div className="flex items-center justify-between gap-2 shrink-0">
+                    <div className="min-w-0">
+                      <h3
+                        className="text-xs sm:text-sm font-semibold uppercase tracking-wide flex items-center gap-1.5"
+                        style={{ color: "var(--warm)" }}
+                      >
+                        <Layers className="h-3.5 w-3.5 shrink-0" />
+                        <span>
+                          Figures & Tables{" "}
+                          {figuresViewStyle === "single"
+                            ? `· ${safeIdx + 1} / ${totalFigs}`
+                            : `(${totalFigs})`}
+                        </span>
+                      </h3>
+                      <p className="text-[11px] truncate" style={{ color: "var(--ink-muted)" }}>
+                        {figuresViewStyle === "single"
+                          ? "Swipe or use Prev / Next — your reading spot stays untouched."
+                          : "Tap any chip above to switch back to 1-by-1 view."}
+                      </p>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <div
+                        className="inline-flex rounded-lg border p-0.5"
+                        style={{ backgroundColor: "var(--bg)", borderColor: "var(--border)" }}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => setFiguresViewStyle("single")}
+                          className="rounded px-2 py-0.5 text-[11px] font-medium cursor-pointer"
+                          style={{
+                            backgroundColor:
+                              figuresViewStyle === "single" ? "var(--accent)" : "transparent",
+                            color:
+                              figuresViewStyle === "single" ? "#ffffff" : "var(--ink-muted)",
+                          }}
+                        >
+                          1 by 1
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setFiguresViewStyle("grid")}
+                          className="inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] font-medium cursor-pointer"
+                          style={{
+                            backgroundColor:
+                              figuresViewStyle === "grid" ? "var(--accent)" : "transparent",
+                            color: figuresViewStyle === "grid" ? "#ffffff" : "var(--ink-muted)",
+                          }}
+                        >
+                          <LayoutGrid className="h-3 w-3" />
+                          All
+                        </button>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => setShowFiguresDrawer(false)}
+                        className="p-1.5 rounded-lg cursor-pointer"
+                        style={{ backgroundColor: "var(--bg-subtle)" }}
+                        aria-label="Close figures viewer"
+                      >
+                        <X className="h-4 w-4" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Quick Jump Chips (Fig. 1, Fig. 2, Table 1, ...) */}
+                  <div className="flex items-center gap-1.5 overflow-x-auto pb-1 shrink-0">
+                    {paper.figures.map((fig, idx) => {
+                      const isActive = figuresViewStyle === "single" && idx === safeIdx;
+                      return (
+                        <button
+                          key={`fig-chip-${fig.id}`}
+                          type="button"
+                          onClick={() => {
+                            setActiveFigureIdx(idx);
+                            setFiguresViewStyle("single");
+                          }}
+                          className="shrink-0 rounded-full border px-2.5 py-0.5 text-[11px] font-medium cursor-pointer transition-colors"
+                          style={{
+                            backgroundColor: isActive ? "var(--warm-soft)" : "var(--bg)",
+                            borderColor: isActive ? "var(--warm)" : "var(--border)",
+                            color: isActive ? "var(--warm)" : "var(--ink-muted)",
+                          }}
+                        >
+                          {fig.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Body: 1-by-1 Carousel OR All Grid */}
+                  {figuresViewStyle === "single" ? (
+                    <>
+                      <div
+                        className="overflow-y-auto flex-1 pr-0.5"
+                        onTouchStart={(e) => {
+                          if (e.touches.length === 1) {
+                            figSwipeStartX.current = e.touches[0].clientX;
+                          }
+                        }}
+                        onTouchEnd={(e) => {
+                          if (figSwipeStartX.current === null || e.changedTouches.length === 0) {
+                            return;
+                          }
+                          const dx = e.changedTouches[0].clientX - figSwipeStartX.current;
+                          figSwipeStartX.current = null;
+                          if (Math.abs(dx) >= 55 && totalFigs > 1) {
+                            if (dx < 0) goNext();
+                            else goPrev();
+                          }
+                        }}
+                      >
+                        {renderFigureCard(currentFig, "carousel")}
+                      </div>
+
+                      {/* Bottom Prev / Jump / Next Controls */}
+                      <div
+                        className="flex items-center justify-between gap-2 pt-2 border-t shrink-0"
+                        style={{ borderColor: "var(--border)" }}
+                      >
+                        <button
+                          type="button"
+                          disabled={totalFigs <= 1}
+                          onClick={goPrev}
+                          className="inline-flex items-center gap-1 rounded-xl border px-3.5 py-2 text-xs font-semibold cursor-pointer disabled:opacity-35 hover:opacity-85"
+                          style={{
+                            backgroundColor: "var(--bg)",
+                            borderColor: "var(--border)",
+                            color: "var(--ink)",
+                          }}
+                        >
+                          <ChevronLeft className="h-4 w-4" />
+                          Prev
+                        </button>
+
+                        <div className="flex flex-col items-center gap-0.5 text-center">
+                          <span
+                            className="text-xs font-mono-code font-semibold"
+                            style={{ color: "var(--ink)" }}
+                          >
+                            {safeIdx + 1} / {totalFigs}
+                          </span>
+                          {currentFig.sectionId && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setShowFiguresDrawer(false);
+                                setViewMode("reflow");
+                                expandSection(currentFig.sectionId);
+                                setSectionDepth(currentFig.sectionId!, "full");
+                                setPulsingFigureId(currentFig.id);
+                                setTimeout(() => {
+                                  const el =
+                                    document.getElementById(`fig-${currentFig.id}`) ||
+                                    document.getElementById(`sec-${currentFig.sectionId}`);
+                                  if (el) {
+                                    el.scrollIntoView({ behavior: "smooth", block: "center" });
+                                  }
+                                }, 65);
+                                setTimeout(() => setPulsingFigureId(null), 2600);
+                              }}
+                              className="inline-flex items-center gap-1 text-[11px] font-medium hover:underline cursor-pointer"
+                              style={{ color: "var(--accent)" }}
+                            >
+                              Jump in paper
+                              <CornerUpRight className="h-3 w-3" />
+                            </button>
+                          )}
+                        </div>
+
+                        <button
+                          type="button"
+                          disabled={totalFigs <= 1}
+                          onClick={goNext}
+                          className="inline-flex items-center gap-1 rounded-xl border px-3.5 py-2 text-xs font-semibold cursor-pointer disabled:opacity-35 hover:opacity-85"
+                          style={{
+                            backgroundColor: "var(--accent)",
+                            borderColor: "var(--accent)",
+                            color: "#ffffff",
+                          }}
+                        >
+                          Next
+                          <ChevronRight className="h-4 w-4" />
+                        </button>
+                      </div>
+                    </>
+                  ) : (
+                    <div className="overflow-y-auto flex-1 pr-0.5 grid grid-cols-1 md:grid-cols-2 gap-3">
+                      {paper.figures.map((fig) => renderFigureCard(fig, "drawer"))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            );
+          })(),
+          document.body
+        )}
 
       {/* Original PDF View */}
       {viewMode === "pdf" && paper.pdfUrl ? (
@@ -2879,15 +3102,33 @@ export function PaperReader({
                 <span className="text-xs font-semibold uppercase tracking-wide" style={{ color: "var(--warm)" }}>
                   Inline Peek · {peekFigure.label} (your reading spot stays untouched)
                 </span>
-                <button
-                  type="button"
-                  onClick={() => setPeekFigure(null)}
-                  className="p-1.5 rounded-lg cursor-pointer"
-                  style={{ backgroundColor: "var(--bg-subtle)" }}
-                  aria-label="Close figure peek"
-                >
-                  <X className="h-4 w-4" />
-                </button>
+                <div className="flex items-center gap-2 shrink-0">
+                  {paper.figures.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const idx = paper.figures.findIndex((f) => f.id === peekFigure.id);
+                        setActiveFigureIdx(idx >= 0 ? idx : 0);
+                        setFiguresViewStyle("single");
+                        setPeekFigure(null);
+                        setShowFiguresDrawer(true);
+                      }}
+                      className="text-[11px] font-medium underline cursor-pointer"
+                      style={{ color: "var(--accent)" }}
+                    >
+                      Browse all ({paper.figures.length})
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setPeekFigure(null)}
+                    className="p-1.5 rounded-lg cursor-pointer"
+                    style={{ backgroundColor: "var(--bg-subtle)" }}
+                    aria-label="Close figure peek"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
               </div>
               {renderFigureCard(peekFigure, "peek")}
             </div>

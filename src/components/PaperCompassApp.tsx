@@ -148,6 +148,9 @@ export function PaperCompassApp({
 
   // Per-tab pinch-smaller screen scale (55%–100%, remembered per tab in localStorage!)
   const [tabZooms, setTabZooms] = useState<Record<string, number>>({});
+  const [pinchOutEnabled, setPinchOutEnabled] = useState<boolean>(true);
+  const pinchOutEnabledRef = useRef<boolean>(true);
+  pinchOutEnabledRef.current = pinchOutEnabled;
   const [zoomMenuOpen, setZoomMenuOpen] = useState(false);
   const mainZoomRef = useRef<HTMLElement | null>(null);
   const headerRef = useRef<HTMLElement | null>(null);
@@ -211,6 +214,9 @@ export function PaperCompassApp({
       if (savedTheme && ["paper", "sepia", "slate"].includes(savedTheme)) setTheme(savedTheme);
       if (savedFont && ["serif", "sans"].includes(savedFont)) setFont(savedFont);
       if (savedSize && ["sm", "md", "lg"].includes(savedSize)) setFontSize(savedSize);
+
+      const savedPinchPref = localStorage.getItem("pc-pinch-out");
+      if (savedPinchPref === "off") setPinchOutEnabled(false);
 
       const savedZooms = localStorage.getItem("pc-tab-zooms");
       if (savedZooms) {
@@ -329,7 +335,7 @@ export function PaperCompassApp({
       );
 
     const onTouchStart = (e: TouchEvent) => {
-      if (e.touches.length !== 2) {
+      if (!pinchOutEnabledRef.current || e.touches.length !== 2) {
         eligible = false;
         capturing = false;
         return;
@@ -343,13 +349,18 @@ export function PaperCompassApp({
       }
       // If user is currently zoomed IN via native browser zoom, let browser zoom back out to 1.0 first
       const nativeScale = window.visualViewport?.scale ?? 1;
-      if (nativeScale > 1.04) {
+      if (nativeScale > 1.03) {
         eligible = false;
         capturing = false;
         return;
       }
       const d = distOf(e.touches);
-      if (d < 12) return;
+      // Require fingers reasonably spread apart so accidental palm/thumb edge touches never trigger
+      if (d < 55) {
+        eligible = false;
+        capturing = false;
+        return;
+      }
       startDist = d;
       startScale = activeTabZoomRef.current;
       eligible = true;
@@ -359,17 +370,26 @@ export function PaperCompassApp({
 
     const onTouchMove = (e: TouchEvent) => {
       if (!eligible || e.touches.length !== 2) return;
-      const ratio = distOf(e.touches) / startDist;
+      const curDist = distOf(e.touches);
+      const ratio = curDist / startDist;
       if (!capturing) {
-        // At 100%, only capture when fingers clearly move closer together (pinch smaller!)
-        if (ratio < 0.96) {
-          capturing = true;
-        } else {
+        // If fingers move apart at 100% (native pinch-in), permanently disengage for this gesture
+        // so pinching back out from a zoomed figure never overshoots below 100%!
+        if (ratio > 1.04) {
+          eligible = false;
           return;
         }
+        // Require a clear deliberate pinch inward (15% closer) before shrinking below 100%
+        if (ratio < 0.85) {
+          capturing = true;
+          // Re-anchor startDist so zoom smoothly eases down from 100% with no sudden jump
+          startDist = curDist;
+          return;
+        }
+        return;
       }
       e.preventDefault();
-      const next = Math.max(0.55, Math.min(1, startScale * ratio));
+      const next = Math.max(0.55, Math.min(1, startScale * (curDist / startDist)));
       activeTabZoomRef.current = next;
       const key = zoomTabKeyRef.current;
       setTabZooms((prev) => ({ ...prev, [key]: Number(next.toFixed(3)) }));
@@ -378,7 +398,7 @@ export function PaperCompassApp({
     const onTouchEnd = (e: TouchEvent) => {
       if (capturing && e.touches.length < 2) {
         const key = zoomTabKeyRef.current;
-        const snapped = activeTabZoomRef.current > 0.97 ? 1 : activeTabZoomRef.current;
+        const snapped = activeTabZoomRef.current > 0.96 ? 1 : activeTabZoomRef.current;
         setZoomForTab(key, snapped);
       }
       if (e.touches.length < 2) {
@@ -1420,7 +1440,14 @@ export function PaperCompassApp({
                           <button
                             key={z}
                             type="button"
-                            onClick={() => setZoomForTab(zoomTabKey, z)}
+                            onClick={() => {
+                              if (z === 1) {
+                                resetAllZooms();
+                                setZoomMenuOpen(false);
+                              } else {
+                                setZoomForTab(zoomTabKey, z);
+                              }
+                            }}
                             className="rounded-lg border py-1 text-[11px] font-mono-code font-medium cursor-pointer"
                             style={{
                               backgroundColor: active ? "var(--accent-soft)" : "var(--bg)",
@@ -1434,9 +1461,29 @@ export function PaperCompassApp({
                       })}
                     </div>
 
-                    <p className="text-[10px] leading-snug" style={{ color: "var(--ink-soft)" }}>
-                      Pinch two fingers together on phone to shrink any screen; remembers scale per tab.
-                    </p>
+                    <div className="flex items-center justify-between pt-1 border-t text-[11px]" style={{ borderColor: "var(--border)" }}>
+                      <span style={{ color: "var(--ink-muted)" }}>Two-finger pinch-out</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const next = !pinchOutEnabled;
+                          setPinchOutEnabled(next);
+                          try {
+                            localStorage.setItem("pc-pinch-out", next ? "on" : "off");
+                          } catch {
+                            // ignore
+                          }
+                        }}
+                        className="rounded-md border px-2 py-0.5 text-[10px] font-semibold cursor-pointer"
+                        style={{
+                          backgroundColor: pinchOutEnabled ? "var(--accent-soft)" : "var(--bg)",
+                          borderColor: pinchOutEnabled ? "var(--accent)" : "var(--border)",
+                          color: pinchOutEnabled ? "var(--accent-ink)" : "var(--ink-muted)",
+                        }}
+                      >
+                        {pinchOutEnabled ? "On" : "Off"}
+                      </button>
+                    </div>
                   </div>
                 </>
               )}
@@ -2537,8 +2584,8 @@ export function PaperCompassApp({
           </button>
           <button
             type="button"
-            onClick={() => setZoomForTab(zoomTabKey, 1)}
-            title="Tap to reset scale to 100%"
+            onClick={() => resetAllZooms()}
+            title="Tap to reset all screens to 100%"
             className="px-1.5 text-[11px] font-mono-code font-semibold cursor-pointer"
             style={{ color: "var(--accent-ink)" }}
           >

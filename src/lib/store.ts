@@ -2,6 +2,7 @@ import crypto from "crypto";
 import fs from "fs/promises";
 import path from "path";
 import { decryptSecret, encryptSecret, maskApiKey } from "./crypto";
+import { getSupabaseEnv } from "./supabase/env";
 import { getSupabaseUserSession } from "./supabase/server";
 import type {
   AIHistoryEntry,
@@ -112,9 +113,7 @@ function defaultDatabase(): AppDatabase {
 }
 
 export function isSupabaseConfigured(): boolean {
-  return Boolean(
-    process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
-  );
+  return getSupabaseEnv().ready;
 }
 
 async function ensureDataDir(): Promise<void> {
